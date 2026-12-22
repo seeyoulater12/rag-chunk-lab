@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-chunk-lab"
+version = "0.1.0"
+description = "Sentence-aware text chunking for RAG pipelines (stdlib only)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+
+[project.scripts]
+rag-chunk-lab = "rag_chunk_lab.cli:main"
+
+[tool.setuptools]
+packages = ["rag_chunk_lab"]
