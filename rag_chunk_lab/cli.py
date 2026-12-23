@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import sys
 from pathlib import Path
@@ -15,26 +16,56 @@ def build_parser() -> argparse.ArgumentParser:
         prog="rag-chunk-lab",
         description="Split text/Markdown files into sentence-aware RAG chunks (JSONL).",
     )
-    parser.add_argument("files", nargs="*", help="Input files; reads stdin if omitted or '-'.")
+    parser.add_argument(
+        "files",
+        nargs="*",
+        help="Input files or glob patterns; reads stdin if omitted or '-'.",
+    )
     parser.add_argument("--size", type=int, default=1000, help="Max chunk size in characters (default: 1000).")
     parser.add_argument("--overlap", type=int, default=150, help="Overlap between chunks in characters (default: 150).")
+    parser.add_argument("--encoding", default="utf-8", help="Input text encoding (default: utf-8).")
+    parser.add_argument(
+        "--errors",
+        default="strict",
+        help="Encoding error handler, e.g. strict, replace, ignore (default: strict).",
+    )
     parser.add_argument("-o", "--output", help="Write JSONL to this file instead of stdout.")
     parser.add_argument("--stats", action="store_true", help="Print chunk-size stats (JSON) to stderr.")
     parser.add_argument("--pretty", action="store_true", help="Pretty-print each JSON object.")
     return parser
 
 
+def _expand_inputs(patterns: list[str]) -> list[str]:
+    inputs: list[str] = []
+    for pattern in patterns or ["-"]:
+        if pattern != "-" and glob.has_magic(pattern):
+            matches = sorted(
+                path for path in glob.glob(pattern, recursive=True) if Path(path).is_file()
+            )
+            if not matches:
+                raise FileNotFoundError(f"no files matched pattern: {pattern}")
+            inputs.extend(matches)
+        else:
+            inputs.append(pattern)
+    return inputs
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    out = open(args.output, "w", encoding="utf-8") if args.output else sys.stdout
+    out = None
     try:
-        inputs = args.files or ["-"]
+        inputs = _expand_inputs(args.files)
+        out = open(args.output, "w", encoding="utf-8") if args.output else sys.stdout
         sizes: list[int] = []
         for name in inputs:
             if name == "-":
-                text, source = sys.stdin.read(), "<stdin>"
+                if hasattr(sys.stdin, "buffer"):
+                    text = sys.stdin.buffer.read().decode(args.encoding, errors=args.errors)
+                else:
+                    text = sys.stdin.read()
+                source = "<stdin>"
             else:
-                text = Path(name).read_text(encoding="utf-8")
+                text = Path(name).read_text(encoding=args.encoding, errors=args.errors)
                 source = name
             for chunk in chunk_text(text, source=source, size=args.size, overlap=args.overlap):
                 record = chunk.to_dict()
@@ -51,11 +82,11 @@ def main(argv: list[str] | None = None) -> int:
                 "tiny_chunks_under_50": sum(1 for n in ordered if n < 50),
             }
             print(json.dumps(stats), file=sys.stderr)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, LookupError) as exc:
         print(f"rag-chunk-lab: error: {exc}", file=sys.stderr)
         return 1
     finally:
-        if args.output:
+        if args.output and out is not None:
             out.close()
     return 0
 

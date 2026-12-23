@@ -15,9 +15,11 @@ chunk as overlap — so embeddings get coherent passages with context.
 - Deterministic `chunk_id` + `doc_hash` on every record (idempotent upserts)
 - `--stats` prints chunk-size summary (min/p50/max, tiny-chunk count) to stderr
 - Configurable chunk `--size` and `--overlap` (characters)
+- Configurable input `--encoding` (default: `utf-8`) and `--errors` (default: `strict`)
+- CRLF/CR line endings normalized to LF for consistent `doc_hash` and `chunk_id`
 - JSONL output with metadata: `source`, `index`, `char_count`, `est_tokens`, `chunk_id`, `doc_hash`
 - Over-long sentences are hard-split on word boundaries
-- Works on files or stdin; importable as a library
+- Works on files, glob patterns (including `**`), or stdin; importable as a library
 
 ## Usage
 
@@ -28,6 +30,13 @@ python -m rag_chunk_lab examples/sample.md
 # Tune size/overlap and write to a file
 python -m rag_chunk_lab notes.md guide.txt --size 800 --overlap 120 -o chunks.jsonl
 
+# Expand glob patterns (quote to let rag-chunk-lab expand them, including **)
+python -m rag_chunk_lab "docs/**/*.md" -o chunks.jsonl
+
+# Specify input encoding and error handling
+python -m rag_chunk_lab legacy.txt --encoding latin-1
+python -m rag_chunk_lab mixed.txt --encoding utf-8 --errors replace
+
 # Pipe from stdin
 cat article.txt | python -m rag_chunk_lab --size 500 --overlap 80
 ```
@@ -35,8 +44,8 @@ cat article.txt | python -m rag_chunk_lab --size 500 --overlap 80
 Example output (one JSON object per line):
 
 ```json
-{"text": "# Why chunking matters", "source": "examples/sample.md", "index": 0, "char_count": 23, "est_tokens": 6}
-{"text": "Retrieval augmented generation grounds a language model in your own documents. ...", "source": "examples/sample.md", "index": 1, "char_count": 412, "est_tokens": 103}
+{"text": "# Why chunking matters", "source": "examples/sample.md", "index": 0, "char_count": 23, "est_tokens": 6, "chunk_id": "...", "doc_hash": "..."}
+{"text": "Retrieval augmented generation grounds a language model in your own documents. ...", "source": "examples/sample.md", "index": 1, "char_count": 412, "est_tokens": 103, "chunk_id": "...", "doc_hash": "..."}
 ```
 
 Feed the `text` field to your embedding model and keep the metadata alongside
