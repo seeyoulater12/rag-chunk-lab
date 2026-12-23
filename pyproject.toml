@@ -10,6 +10,9 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 
+[project.optional-dependencies]
+pdf = ["pypdf>=4.0"]
+
 [project.scripts]
 rag-chunk-lab = "rag_chunk_lab.cli:main"
 

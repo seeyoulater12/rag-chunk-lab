@@ -6,15 +6,17 @@ import argparse
 import glob
 import json
 import sys
+import warnings
 from pathlib import Path
 
 from .chunker import chunk_text
+from .pdf import chunk_pdf
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="rag-chunk-lab",
-        description="Split text/Markdown files into sentence-aware RAG chunks (JSONL).",
+        description="Split text/Markdown/PDF files into sentence-aware RAG chunks (JSONL).",
     )
     parser.add_argument(
         "files",
@@ -64,10 +66,18 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     text = sys.stdin.read()
                 source = "<stdin>"
+                chunks = chunk_text(text, source=source, size=args.size, overlap=args.overlap)
+            elif Path(name).suffix.lower() == ".pdf":
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always", UserWarning)
+                    chunks = chunk_pdf(name, size=args.size, overlap=args.overlap)
+                for w in caught:
+                    print(f"rag-chunk-lab: warning: {w.message}", file=sys.stderr)
             else:
                 text = Path(name).read_text(encoding=args.encoding, errors=args.errors)
                 source = name
-            for chunk in chunk_text(text, source=source, size=args.size, overlap=args.overlap):
+                chunks = chunk_text(text, source=source, size=args.size, overlap=args.overlap)
+            for chunk in chunks:
                 record = chunk.to_dict()
                 sizes.append(chunk.char_count)
                 out.write(json.dumps(record, indent=2 if args.pretty else None, ensure_ascii=False))
@@ -82,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
                 "tiny_chunks_under_50": sum(1 for n in ordered if n < 50),
             }
             print(json.dumps(stats), file=sys.stderr)
-    except (OSError, ValueError, LookupError) as exc:
+    except (OSError, ValueError, LookupError, ImportError) as exc:
         print(f"rag-chunk-lab: error: {exc}", file=sys.stderr)
         return 1
     finally:
