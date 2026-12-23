@@ -7,12 +7,16 @@ coherent passages instead of fragments cut mid-sentence.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import asdict, dataclass
 
+# Sentence end: ., !, ? or ... optionally followed by closing quotes/brackets,
+# then whitespace and a likely sentence start (capital, digit, quote, bracket).
 _SENTENCE_RE = re.compile(
     r"(?<=[.!?])['\")\]]*\s+(?=[A-Z0-9\"'(\[])"
 )
+# Common abbreviations that should not end a sentence.
 _ABBREVIATIONS = {
     "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc",
     "e.g", "i.e", "fig", "no", "vol", "pp", "approx", "dept", "est",
@@ -27,6 +31,8 @@ class Chunk:
     index: int
     char_count: int
     est_tokens: int
+    chunk_id: str = ""
+    doc_hash: str = ""
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -42,12 +48,20 @@ def estimate_tokens(text: str) -> int:
 def split_sentences(text: str) -> list[str]:
     """Split text into sentences, keeping Markdown headings/paragraphs intact."""
     sentences: list[str] = []
-    for block in re.split(r"\n\s*\n", text.strip()):
+    # Fenced code blocks are atomic: never sentence-split inside them.
+    parts = re.split(r"(```.*?```)", text.strip(), flags=re.DOTALL)
+    blocks: list[str] = []
+    for part in parts:
+        if part.startswith("```"):
+            blocks.append(part)
+        else:
+            blocks.extend(re.split(r"\n\s*\n", part))
+    for block in blocks:
         block = block.strip()
         if not block:
             continue
-        if block.startswith("#") or "\n" in block and all(
-            line.lstrip().startswith(("#", "-", "*", ">")) or not line.strip()
+        if block.startswith(("#", "```", "|")) or "\n" in block and all(
+            line.lstrip().startswith(("#", "-", "*", ">", "|")) or not line.strip()
             for line in block.splitlines()
         ):
             sentences.append(block)
@@ -56,7 +70,7 @@ def split_sentences(text: str) -> list[str]:
         start = 0
         for match in _SENTENCE_RE.finditer(flat):
             before = flat[start:match.start()].strip()
-            last_word = before.rstrip(".!?'\\\")]").rsplit(" ", 1)[-1].lower()
+            last_word = before.rstrip(".!?'\")]").rsplit(" ", 1)[-1].lower()
             if last_word in _ABBREVIATIONS:
                 continue
             sentences.append(before.strip())
@@ -112,6 +126,7 @@ def chunk_text(
         extra = len(unit) + (1 if current else 0)
         if current and current_len + extra > size:
             raw_chunks.append(" ".join(current))
+            # Seed next chunk with trailing units up to the overlap budget.
             seed: list[str] = []
             seed_len = 0
             for prev in reversed(current):
@@ -120,6 +135,7 @@ def chunk_text(
                     break
                 seed.insert(0, prev)
                 seed_len += add
+            # Avoid seeding with the whole previous chunk (no progress).
             if len(seed) == len(current):
                 seed = seed[1:]
                 seed_len = sum(len(s) for s in seed) + max(0, len(seed) - 1)
@@ -133,6 +149,7 @@ def chunk_text(
     if current:
         raw_chunks.append(" ".join(current))
 
+    doc_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
     return [
         Chunk(
             text=chunk,
@@ -140,6 +157,10 @@ def chunk_text(
             index=i,
             char_count=len(chunk),
             est_tokens=estimate_tokens(chunk),
+            chunk_id=hashlib.sha256(
+                f"{source}:{doc_hash}:{i}:{chunk}".encode("utf-8")
+            ).hexdigest()[:16],
+            doc_hash=doc_hash,
         )
         for i, chunk in enumerate(raw_chunks)
     ]
