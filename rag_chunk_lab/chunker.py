@@ -33,9 +33,13 @@ class Chunk:
     est_tokens: int
     chunk_id: str = ""
     doc_hash: str = ""
+    page: int | None = None
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        data = asdict(self)
+        if data["page"] is None:
+            del data["page"]
+        return data
 
 
 def estimate_tokens(text: str) -> int:
@@ -102,6 +106,9 @@ def chunk_text(
     source: str = "<stdin>",
     size: int = 1000,
     overlap: int = 150,
+    page: int | None = None,
+    start_index: int = 0,
+    doc_hash: str | None = None,
 ) -> list[Chunk]:
     """Chunk *text* into pieces of at most ~*size* chars with *overlap*.
 
@@ -151,18 +158,29 @@ def chunk_text(
     if current:
         raw_chunks.append(" ".join(current))
 
-    doc_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
-    return [
-        Chunk(
-            text=chunk,
-            source=source,
-            index=i,
-            char_count=len(chunk),
-            est_tokens=estimate_tokens(chunk),
-            chunk_id=hashlib.sha256(
-                f"{source}:{doc_hash}:{i}:{chunk}".encode("utf-8")
-            ).hexdigest()[:16],
-            doc_hash=doc_hash,
+    resolved_doc_hash = (
+        doc_hash
+        if doc_hash is not None
+        else hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    )
+    chunks: list[Chunk] = []
+    for offset, chunk in enumerate(raw_chunks):
+        index = start_index + offset
+        id_input = (
+            f"{source}:p{page}:{resolved_doc_hash}:{index}:{chunk}"
+            if page is not None
+            else f"{source}:{resolved_doc_hash}:{index}:{chunk}"
         )
-        for i, chunk in enumerate(raw_chunks)
-    ]
+        chunks.append(
+            Chunk(
+                text=chunk,
+                source=source,
+                index=index,
+                char_count=len(chunk),
+                est_tokens=estimate_tokens(chunk),
+                chunk_id=hashlib.sha256(id_input.encode("utf-8")).hexdigest()[:16],
+                doc_hash=resolved_doc_hash,
+                page=page,
+            )
+        )
+    return chunks
