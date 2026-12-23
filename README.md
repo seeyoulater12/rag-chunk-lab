@@ -11,9 +11,11 @@ chunk as overlap — so embeddings get coherent passages with context.
 ## Features
 
 - Sentence-aware splitting (handles common abbreviations like `Dr.`, `e.g.`)
-- Markdown-friendly: headings and lists stay intact
+- Markdown-friendly: headings, lists, tables and fenced code blocks stay intact
+- Deterministic `chunk_id` + `doc_hash` on every record (idempotent upserts)
+- `--stats` prints chunk-size summary (min/p50/max, tiny-chunk count) to stderr
 - Configurable chunk `--size` and `--overlap` (characters)
-- JSONL output with metadata: `source`, `index`, `char_count`, `est_tokens`
+- JSONL output with metadata: `source`, `index`, `char_count`, `est_tokens`, `chunk_id`, `doc_hash`
 - Over-long sentences are hard-split on word boundaries
 - Works on files or stdin; importable as a library
 
