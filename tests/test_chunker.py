@@ -31,6 +31,15 @@ class TestSplitSentences(unittest.TestCase):
         self.assertEqual(parts[0], "# Title")
         self.assertEqual(len(parts), 3)
 
+    def test_fenced_code_kept_atomic(self):
+        text = "Intro here. More follows.\n\n```python\nx = 1. y = 2.\nprint(x)\n```\n\nAfter code. Done now."
+        parts = split_sentences(text)
+        self.assertTrue(any(p.startswith("```") and "print(x)" in p for p in parts))
+
+    def test_table_kept_atomic(self):
+        text = "| a | b |\n|---|---|\n| 1.5 | 2.5 |"
+        self.assertEqual(split_sentences(text), [text])
+
     def test_empty(self):
         self.assertEqual(split_sentences("  \n\n "), [])
 
@@ -40,7 +49,7 @@ class TestChunkText(unittest.TestCase):
         chunks = chunk_text(TEXT, source="doc.md", size=120, overlap=40)
         self.assertGreater(len(chunks), 1)
         for i, chunk in enumerate(chunks):
-            self.assertEqual(chunk.index, chunk.index)
+            self.assertEqual(chunk.index, i)
             self.assertEqual(chunk.source, "doc.md")
             self.assertEqual(chunk.char_count, len(chunk.text))
             self.assertEqual(chunk.est_tokens, estimate_tokens(chunk.text))
@@ -72,14 +81,21 @@ class TestChunkText(unittest.TestCase):
         for chunk in chunks:
             self.assertLessEqual(chunk.char_count, 100)
 
-    def test_empty_text(self):
-        self.assertEqual(chunk_text(""), [])
-
     def test_invalid_params(self):
         with self.assertRaises(ValueError):
             chunk_text(TEXT, size=0)
         with self.assertRaises(ValueError):
             chunk_text(TEXT, size=100, overlap=100)
+
+    def test_deterministic_ids(self):
+        a = chunk_text(TEXT, source="doc.md", size=120, overlap=40)
+        b = chunk_text(TEXT, source="doc.md", size=120, overlap=40)
+        self.assertEqual([c.chunk_id for c in a], [c.chunk_id for c in b])
+        self.assertEqual(len({c.chunk_id for c in a}), len(a))
+        self.assertTrue(all(c.doc_hash == a[0].doc_hash for c in a))
+
+    def test_empty_text(self):
+        self.assertEqual(chunk_text(""), [])
 
 
 class TestCli(unittest.TestCase):
@@ -94,6 +110,18 @@ class TestCli(unittest.TestCase):
         self.assertGreater(len(records), 1)
         self.assertEqual(records[0]["source"], "<stdin>")
         self.assertIn("est_tokens", records[0])
+        self.assertIn("chunk_id", records[0])
+
+    def test_stats_flag(self):
+        root = Path(__file__).resolve().parents[1]
+        result = subprocess.run(
+            [sys.executable, "-m", "rag_chunk_lab", "--size", "120", "--overlap", "40", "--stats"],
+            input=TEXT, capture_output=True, text=True, cwd=root,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        stats = json.loads(result.stderr.strip())
+        self.assertGreater(stats["chunks"], 1)
+        self.assertLessEqual(stats["max_chars"], 120)
 
 
 if __name__ == "__main__":
