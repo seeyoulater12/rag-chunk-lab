@@ -47,6 +47,7 @@ def estimate_tokens(text: str) -> int:
 
 def split_sentences(text: str) -> list[str]:
     """Split text into sentences, keeping Markdown headings/paragraphs intact."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     sentences: list[str] = []
     # Fenced code blocks are atomic: never sentence-split inside them.
     parts = re.split(r"(```.*?```)", text.strip(), flags=re.DOTALL)
@@ -112,6 +113,7 @@ def chunk_text(
     if overlap < 0 or overlap >= size:
         raise ValueError("overlap must be >= 0 and smaller than size")
 
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     units: list[str] = []
     for sentence in split_sentences(text):
         if len(sentence) > size:
